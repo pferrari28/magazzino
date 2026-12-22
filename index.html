@@ -2679,17 +2679,22 @@ async function loadInventari(completo){
 const invErrTxt=e=>{ const t=(e&&e.message)||String(e); return /does not exist|schema cache|inventari\b/i.test(t)?t+' — esegui lo script SQL «inventari.sql» su Supabase.':t; };
 const invData=iso=>{ if(!iso) return ''; const [y,m,d]=String(iso).slice(0,10).split('-'); return `${d}/${m}/${y}`; };
 function invTot(righe){ return { forme:righe.reduce((t,r)=>t+(Number(r.forme)||0),0), pegno:righe.filter(r=>up(r.tipologia)==='PEGNO').reduce((t,r)=>t+(Number(r.forme)||0),0) }; }
+// totale forme di una conta: forme in scalera + forme intere contate negli altri formaggi
+function invFormeTxt(forme,altri){
+  const i=(altri||[]).reduce((t,r)=>t+(Number(r.forme)||0),0);
+  return i?`${fmtNum(forme+i)} forme (${fmtNum(forme)} in scalera + ${fmtNum(i)} intere di altri formaggi)`:`${fmtNum(forme)} forme`;
+}
 function invUltimo(){
   const el=document.getElementById('inv-ultimo'); if(!el) return;
   const u=INV_DATA[0];
-  el.textContent=u?`Ultimo inventario chiuso: «${u.nome}», conta del ${invData(u.data_conta)} (${fmtNum(invTot(u.righe).forme)} forme).`:'Nessun inventario ancora chiuso.';
+  el.textContent=u?`Ultimo inventario chiuso: «${u.nome}», conta del ${invData(u.data_conta)} (${invFormeTxt(invTot(u.righe).forme,invAltri(u))}).`:'Nessun inventario ancora chiuso.';
 }
 const MESI_LUNGHI=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
 function invChiudiApri(){
   const msg=document.getElementById('inv-msg'); msg.textContent=''; msg.className='msg';
   if(!DATA.length&&!AF_DATA.length){ msg.textContent='L\'inventario è vuoto: non c\'è niente da chiudere.'; msg.className='msg err'; return; }
   const t=invTot(DATA);
-  document.getElementById('inv-chiudi-txt').textContent=`Chiudi l'inventario? Viene salvata una copia della conta (${fmtNum(DATA.length)} righe, ${fmtNum(t.forme)} forme, di cui ${fmtNum(t.pegno)} in pegno`+(AF_DATA.length?`, più ${fmtNum(AF_DATA.length)} righe di altri formaggi`:'')+`) nell'Archivio inventari. I dati restano qui, per gli aggiornamenti degli spostamenti.`;
+  document.getElementById('inv-chiudi-txt').textContent=`Chiudi l'inventario? Viene salvata una copia della conta (${fmtNum(DATA.length)} righe, ${invFormeTxt(t.forme,AF_DATA)}, di cui ${fmtNum(t.pegno)} in pegno`+(AF_DATA.length?`, più ${fmtNum(AF_DATA.length)} righe di altri formaggi`:'')+`) nell'Archivio inventari. I dati restano qui, per gli aggiornamenti degli spostamenti.`;
   const d=new Date(); document.getElementById('inv-chiudi-data').value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   document.getElementById('inv-chiudi-nome').value='';
   document.getElementById('inv-pulisci').style.display='none';
@@ -2709,7 +2714,7 @@ async function invChiudiConferma(){
   if(error && altri.length && /altri_formaggi/.test(error.message||'')){ error={message:'manca la colonna «altri_formaggi»: esegui inventari-altri-formaggi.sql in Supabase'}; }
   if(error && !altri.length) ({error}=await sb.from(INV_TABLE).insert({nome,data_conta:data,righe,totale_forme:t.forme,forme_pegno:t.pegno}));
   if(error){ msg.textContent='Chiusura non riuscita: '+invErrTxt(error); msg.className='msg err'; return; }
-  msg.textContent=`Inventario «${nome}» salvato nell'Archivio inventari (${fmtNum(righe.length)} righe, ${fmtNum(t.forme)} forme). I dati sono rimasti in inventario.`; msg.className='msg ok';
+  msg.textContent=`Inventario «${nome}» salvato nell'Archivio inventari (${fmtNum(righe.length)} righe, ${invFormeTxt(t.forme,altri)}). I dati sono rimasti in inventario.`; msg.className='msg ok';
   await loadInventari();
 }
 function invPulisciApri(){
@@ -2737,7 +2742,7 @@ function renderInventari(){
   box.innerHTML=INV_DATA.map(a=>{
     const t=invTot(a.righe), aperto=INV_APERTI.has(String(a.id));
     return `<div class="arch-card"><div class="arch-top"><div><b>${escapeHtml(a.nome)}</b><span class="arch-sub">Conta del ${invData(a.data_conta)}</span></div>
-      <div class="arch-tot">${fmtNum(a.righe.length)} righe · ${fmtNum(t.forme)} forme · ${fmtNum(t.pegno)} in pegno${(a.altri_formaggi||[]).length?` · ${fmtNum(a.altri_formaggi.length)} righe altri formaggi`:''}</div>
+      <div class="arch-tot">${fmtNum(a.righe.length)} righe · ${invFormeTxt(t.forme,invAltri(a))} · ${fmtNum(t.pegno)} in pegno${(a.altri_formaggi||[]).length?` · ${fmtNum(a.altri_formaggi.length)} righe altri formaggi`:''}</div>
       <div class="arch-act"><button class="print-btn" onclick="invApri('${a.id}')">${aperto?'Chiudi dettaglio':'Apri dettaglio'}</button><button class="print-btn" onclick="invExcel('${a.id}')">📊 Excel</button>${stOrBtn()}<button class="print-btn" onclick="invStampa('${a.id}')">🖨️ Stampa / PDF</button><button class="print-btn" onclick="imApri('${a.id}')" title="Riapri questo inventario chiuso per correggerlo">✏️ Riapri e modifica</button><button class="print-btn" onclick="invTrasferisci('${a.id}')" title="Copia questa conta nell'inventario in corso (pagina Carico merce)">⇄ Trasferisci conta</button><button class="del-btn" onclick="invElimina('${a.id}')" title="Elimina inventario">✕</button></div></div>
       ${aperto?`<div class="arch-det">${invDettaglioHtml(a)}</div>`:''}</div>`;
   }).join('');

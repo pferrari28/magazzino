@@ -441,6 +441,7 @@ tr.im-r.del input{text-decoration:line-through;opacity:.45;pointer-events:none;}
       <div class="tabs-sep">Aggiornamenti</div>
       <button class="tab-btn active" data-tab="carico">Carico merce</button>
       <button class="tab-btn" data-tab="scarico">Scarico merce</button>
+      <button class="tab-btn" data-tab="cpegno">Carico pegno</button>
       <button class="tab-btn" data-tab="pegno">Pegno</button>
       <div class="tabs-sep">Bilancio di massa</div>
       <button class="tab-btn" data-tab="bpr">Parmigiano Reggiano</button>
@@ -829,6 +830,32 @@ tr.im-r.del input{text-decoration:line-through;opacity:.45;pointer-events:none;}
     </div>
   </div>
 
+  <!-- CARICO PEGNO -->
+  <div class="panel" id="panel-cpegno">
+    <h2>Carico merce in pegno</h2>
+    <div class="grid">
+      <div><label>Cerca per Scalera</label><input id="pl-search-scalera" type="text" autocapitalize="characters" oninput="renderCaricoPegno()"></div>
+      <div><label>Cerca per Matricola</label><input id="pl-search-matricola" type="text" autocapitalize="characters" oninput="renderCaricoPegno()"></div>
+      <div><label>Cerca per Produzione (Mese/Anno)</label><input id="pl-search-mese" type="text" placeholder="es. 325 o 24" maxlength="8"></div>
+    </div>
+    <button class="btn ghost" onclick="caricoPegnoResetRicerca()">Azzera ricerca</button>
+    <div class="msg" id="pl-msg"></div>
+    <p class="hint">Su ogni riga scrivi quante forme vanno in pegno, scegli la banca e conferma con Invio o 💾. Viene creata la riga PEGNO e le forme sono tolte dalla riga di partenza. Compaiono solo le righe senza tipologia.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th class="sortable" data-st="pl" data-col="scalera">Scalera<span class="arrow">▲▼</span></th>
+          <th class="sortable" data-st="pl" data-col="matricola">Matricola<span class="arrow">▲▼</span></th>
+          <th class="sortable" data-st="pl" data-col="mese">Mese/Anno<span class="arrow">▲▼</span></th>
+          <th class="sortable" data-st="pl" data-col="forme">Forme libere<span class="arrow">▲▼</span></th>
+          <th class="sortable" data-st="pl" data-col="note">Note<span class="arrow">▲▼</span></th>
+          <th>Forme in pegno</th><th>Banca</th><th></th>
+        </tr></thead>
+        <tbody id="pegno-libero-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
   <!-- PEGNO -->
   <div class="panel" id="panel-pegno">
     <h2>Pegno</h2>
@@ -857,26 +884,6 @@ tr.im-r.del input{text-decoration:line-through;opacity:.45;pointer-events:none;}
     </div>
     <div class="count" id="pg-count"></div>
 
-    <h3>Carico in pegno</h3>
-    <p class="hint">Scegli la banca, poi indica per ogni riga libera quante forme mettere in pegno. Si possono mettere in pegno solo righe senza tipologia.</p>
-    <div class="grid" style="max-width:240px;margin-bottom:12px;">
-      <div><label>Banca</label>
-        <select id="pl-banca"><option value="CREDEM">CREDEM</option><option value="AGRICOLE">AGRICOLE</option></select>
-      </div>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr>
-          <th class="sortable" data-st="pl" data-col="scalera">Scalera<span class="arrow">▲▼</span></th>
-          <th class="sortable" data-st="pl" data-col="matricola">Matricola<span class="arrow">▲▼</span></th>
-          <th class="sortable" data-st="pl" data-col="mese">Mese/Anno<span class="arrow">▲▼</span></th>
-          <th class="sortable" data-st="pl" data-col="forme">Forme libere<span class="arrow">▲▼</span></th>
-          <th class="sortable" data-st="pl" data-col="note">Note<span class="arrow">▲▼</span></th>
-          <th>Forme da mettere in pegno</th><th></th>
-        </tr></thead>
-        <tbody id="pegno-libero-tbody"></tbody>
-      </table>
-    </div>
   </div>
 
   </div><!-- /col-left -->
@@ -1115,6 +1122,7 @@ function switchTab(tab){
   document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active', p.id==='panel-'+tab));
   if(tab==='scarico') renderScaricoList();
   if(tab==='pegno') renderPegno();
+  if(tab==='cpegno') renderCaricoPegno();
   if(tab==='arch'){ if(ARCH_OK) renderArchivio(); else loadArchivio(); }
   if(tab==='inv'){ if(INV_FULL) renderInventari(); else loadInventari(true); }
   if(tab==='mp') renderMediaPeso();
@@ -1219,6 +1227,7 @@ function attachMeseAutoFormat(id, onDone){
 meseInput('c-mese');
 meseInput('sc-search-mese',()=>renderScaricoList());
 meseInput('pg-search-mese',()=>renderPegno());
+meseInput('pl-search-mese',()=>renderCaricoPegno());
 
 function attachUppercase(id){
   const el=document.getElementById(id);
@@ -1739,6 +1748,7 @@ function refreshAll(){
   applyFilters();
   renderScaricoList();
   renderPegno();
+  renderCaricoPegno();
 }
 
 function exportExcel(){
@@ -1832,7 +1842,7 @@ function toggleSortFor(key,col){
   const s=SORTS[key];
   if(s.col===col){ s.dir*=-1; } else { s.col=col; s.dir=1; }
   paintSortHeaders(key);
-  if(key==='sc') renderScaricoList(); else renderPegno();
+  if(key==='sc') renderScaricoList(); else if(key==='pl') renderCaricoPegno(); else renderPegno();
 }
 document.querySelectorAll('th.sortable[data-st]').forEach(th=>th.addEventListener('click',()=>toggleSortFor(th.dataset.st, th.dataset.col)));
 
@@ -1864,8 +1874,7 @@ function pegnoResetRicerca(){
 
 function renderPegno(){
   const tb1=document.getElementById('pegno-tbody');
-  const tb2=document.getElementById('pegno-libero-tbody');
-  if(!tb1||!tb2) return;
+  if(!tb1) return;
   const fS=document.getElementById('pg-search-scalera').value;
   const fM=document.getElementById('pg-search-matricola').value;
   const fP=document.getElementById('pg-search-mese').value.trim().toLowerCase();
@@ -1875,12 +1884,11 @@ function renderPegno(){
     if(!meseCorrisponde(r,fP)) return false;
     return true;
   };
-  const q1=captureQty('pg-qty-'), q2=captureQty('pl-qty-');
+  const q1=captureQty('pg-qty-');
   const mat=r=> (r.matricola!=null && r.matricola!=='') ? String(r.matricola) : '—';
 
   const tuttiPegno=DATA.filter(isPegno);
   const inPegno=sortRows(tuttiPegno.filter(match), SORTS.pg);
-  const libere=sortRows(DATA.filter(r=>!up(r.tipologia) && match(r)), SORTS.pl);
 
   tb1.innerHTML = inPegno.length===0
     ? '<tr class="empty-row"><td colspan="7">Nessuna merce in pegno.</td></tr>'
@@ -1894,19 +1902,7 @@ function renderPegno(){
         <td><button class="edit-btn" onclick="pegnoScarica('${r.id}')" title="Scarica dal pegno">💾</button></td>
       </tr>`).join('');
 
-  tb2.innerHTML = libere.length===0
-    ? '<tr class="empty-row"><td colspan="7">Nessuna riga libera trovata.</td></tr>'
-    : libere.map(r=>`<tr>
-        <td>${escapeHtml(fmtScalera(r.scalera))}</td>
-        <td>${mat(r)}</td>
-        <td>${fmtMese(r.mese)}</td>
-        <td>${fmtNum(r.forme)}</td>
-        <td>${highlightNote(r.note)}</td>
-        <td><input type="text" class="calc" autocomplete="off" id="pl-qty-${r.id}" placeholder="quantità" style="width:100px"></td>
-        <td><button class="edit-btn" onclick="pegnoCarica('${r.id}')" title="Metti in pegno">💾</button></td>
-      </tr>`).join('');
-
-  restoreQty(q1); restoreQty(q2);
+  restoreQty(q1);
   const totForme=tuttiPegno.reduce((s,r)=>s+r.forme,0);
   document.getElementById('pg-count').textContent=`${tuttiPegno.length} righe in pegno · ${fmtNum(totForme)} forme in pegno`;
 }
@@ -1930,21 +1926,65 @@ async function pegnoScarica(id){
   await loadData();
 }
 
+// ====== CARICO MERCE IN PEGNO
+const PEGNO_BANCHE=['CREDEM','AGRICOLE'];
+const PL_BANCA={};        // banca scelta riga per riga (resta se la tabella si ridisegna)
+let PL_ULTIMA='';         // ultima banca usata: proposta sulle altre righe
+function caricoPegnoResetRicerca(){
+  ['pl-search-scalera','pl-search-matricola','pl-search-mese'].forEach(id=>document.getElementById(id).value='');
+  renderCaricoPegno();
+}
+function renderCaricoPegno(){
+  const tb=document.getElementById('pegno-libero-tbody'); if(!tb) return;
+  const fS=document.getElementById('pl-search-scalera').value.trim().toUpperCase();
+  const fM=document.getElementById('pl-search-matricola').value.trim().toUpperCase();
+  const fP=document.getElementById('pl-search-mese').value.trim().toLowerCase();
+  const q=captureQty('pl-qty-');
+  const righe=sortRows(DATA.filter(r=>!up(r.tipologia)
+    && (!fS || String(r.scalera).toUpperCase()===fS)
+    && (!fM || String(r.matricola).toUpperCase()===fM)
+    && meseCorrisponde(r,fP)), SORTS.pl);
+  tb.innerHTML = righe.length===0
+    ? '<tr class="empty-row"><td colspan="8">Nessuna riga libera trovata.</td></tr>'
+    : righe.map(r=>{ const sel=PL_BANCA[r.id]||PL_ULTIMA; return `<tr>
+        <td>${escapeHtml(fmtScalera(r.scalera))}</td>
+        <td>${(r.matricola!=null && r.matricola!=='') ? escapeHtml(String(r.matricola)) : '—'}</td>
+        <td>${fmtMese(r.mese)}</td>
+        <td>${fmtNum(r.forme)}</td>
+        <td>${highlightNote(r.note)}</td>
+        <td><input type="text" class="calc" autocomplete="off" id="pl-qty-${r.id}" placeholder="quantità" style="width:100px"></td>
+        <td><select id="pl-banca-${r.id}" aria-label="Banca" style="width:auto;min-width:130px" onchange="PL_BANCA['${r.id}']=this.value"><option value="">Scegli…</option>${PEGNO_BANCHE.map(b=>`<option value="${b}"${b===sel?' selected':''}>${b}</option>`).join('')}</select></td>
+        <td><button class="edit-btn" onclick="pegnoCarica('${r.id}')" title="Metti in pegno">💾</button></td>
+      </tr>`; }).join('');
+  restoreQty(q);
+}
+document.getElementById('pegno-libero-tbody').addEventListener('keydown',e=>{
+  if(e.key!=='Enter' || !e.target.id || !/^pl-(qty|banca)-/.test(e.target.id)) return;
+  e.preventDefault();
+  pegnoCarica(e.target.id.replace(/^pl-(qty|banca)-/,''));
+});
+const PL_IN_CORSO=new Set();   // evita doppi carichi se si preme Invio due volte
 async function pegnoCarica(id){
+  if(PL_IN_CORSO.has(id)) return; PL_IN_CORSO.add(id);
+  try{ await pegnoCaricaEsegui(id); } finally{ PL_IN_CORSO.delete(id); }
+}
+async function pegnoCaricaEsegui(id){
   const rec=DATA.find(r=>r.id===id);
-  const msg=document.getElementById('pg-msg');
+  const msg=document.getElementById('pl-msg');
   if(!rec) return;
-  const input=document.getElementById('pl-qty-'+id);
-  const qty=calcForme(input.value);
-  const banca=document.getElementById('pl-banca').value;
-  if(!qty || qty<=0){ msg.textContent='Inserisci una quantità valida.'; msg.className='msg err'; return; }
-  if(qty>rec.forme){ msg.textContent=`Quantità superiore alle forme libere (${fmtNum(rec.forme)}).`; msg.className='msg err'; return; }
+  const input=document.getElementById('pl-qty-'+id), sel=document.getElementById('pl-banca-'+id);
+  const qty=calcForme(input.value), banca=sel.value;
+  if(!qty || qty<=0){ msg.textContent='Inserisci una quantità valida.'; msg.className='msg err'; input.focus(); return; }
+  if(qty>rec.forme){ msg.textContent=`Quantità superiore alle forme libere (${fmtNum(rec.forme)}).`; msg.className='msg err'; input.focus(); return; }
+  if(!banca){ msg.textContent='Scegli la banca.'; msg.className='msg err'; sel.focus(); return; }
   const {error}=await sb.rpc('metti_in_pegno',{p_id:id, p_qty:qty, p_banca:banca});
   if(error){ msg.textContent='Operazione non riuscita: '+rpcErrorText(error); msg.className='msg err'; return; }
-  input.value='';
-  msg.textContent=`${fmtNum(qty)} forme messe in pegno (${banca}).`;
+  input.value=''; PL_ULTIMA=banca; delete PL_BANCA[id];
+  msg.textContent=`${fmtNum(qty)} forme messe in pegno (${banca})`+(rec.matricola?`, matricola ${rec.matricola}`:'')+`. Sulla riga libera ne restano ${fmtNum(rec.forme-qty)}.`;
   msg.className='msg ok';
   await loadData();
+  caricoPegnoResetRicerca();
+  document.getElementById('pl-search-matricola').focus();
 }
 
 // ====== BILANCIO DI MASSA (Parmigiano Reggiano / Grana Padano) ======

@@ -388,7 +388,14 @@ tr.im-r.del input{text-decoration:line-through;opacity:.45;pointer-events:none;}
 .solo-stag,.solo-admin,.col-op{display:none;}
 body.ruolo-stag .solo-stag{display:block;}
 body.ruolo-admin .tab-btn.solo-admin{display:block;}
-body.ruolo-admin #btn-backup{display:inline-block;margin-top:6px;}
+body.ruolo-admin #btn-backup{display:inline-block;}
+.portale-link{color:#DCE3EA;font-size:.85rem;text-decoration:none;border:1px solid #4A5A69;border-radius:6px;padding:7px 12px;text-align:center;}
+.portale-link:hover{border-color:var(--amber,#E2B33C);color:var(--amber,#E2B33C);}
+body.ruolo-admin .portale-link.solo-admin{display:block;}
+.side-foot .sync-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+.side-foot .sync-actions .print-btn,.side-foot .sync-actions .portale-link{margin:0;padding:6px 4px;font-size:.78rem;line-height:1.2;box-sizing:border-box;}
+body.ruolo-admin #btn-backup{margin:0;}
+@media (min-width:901px){ body.ruolo-admin .side{overflow-y:auto;gap:14px;padding-top:20px;} body.ruolo-admin .side > *{flex-shrink:0;} body.ruolo-admin .side .tabs .tab-btn{padding-top:7px;padding-bottom:7px;} body.ruolo-admin .side .tabs-sep{margin-top:8px;} }
 body.ruolo-admin .col-op{display:table-cell;font-size:.85rem;color:var(--muted);}
 /* Stagionatura: solo Carico e Scarico, riepilogo in sola lettura (con stampa) */
 body.ruolo-stag .tab-btn:not([data-tab="carico"]):not([data-tab="scarico"]),
@@ -466,8 +473,9 @@ body.ruolo-stag [onclick="exportExcel()"], body.ruolo-stag [onclick="exportData(
       <span id="sync-status">Non connesso</span>
       <span class="sync-actions">
         <button class="print-btn" onclick="loadData(true)">Aggiorna</button>
+        <a class="portale-link solo-admin" href="../portale/">← Portale</a>
         <button class="print-btn" onclick="doLogout()">Esci</button>
-        <button class="print-btn solo-admin" id="btn-backup" onclick="backupCompleto()" title="Scarica in un file tutti i dati del magazzino">💾 Backup completo</button>
+        <button class="print-btn solo-admin" id="btn-backup" onclick="backupCompleto()" title="Scarica in un file tutti i dati del magazzino">💾 Backup</button>
       </span>
     </div>
   </aside>
@@ -976,7 +984,7 @@ const SHARED_EMAIL = 'paolo.ferrari@trentingroup.it';
 
 const TABLE = 'inventario';
 const CONFIGURED = !SUPABASE_URL.startsWith('INCOLLA') && !SUPABASE_ANON_KEY.startsWith('INCOLLA');
-const sb = (CONFIGURED && window.supabase) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {auth:{storageKey:'magazzino-auth'}}) : null;   // sessione separata dagli altri programmi
+const sb = (CONFIGURED && window.supabase) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;   // sessione condivisa con portale e altri programmi
 let DATA = [];
 
 function setStatus(text, isErr){
@@ -1037,7 +1045,7 @@ async function doLogin(ev){
 }
 
 async function doLogout(){
-  if(sb) await sb.auth.signOut();
+  if(sb) await sb.auth.signOut({scope:'local'});
   DATA=[]; BM_DATA={PR:[],GP:[]}; BM_ERRORE=null; ARCH_DATA=[]; ARCH_OK=false; INV_DATA=[]; INV_FULL=false; MP_DATA=[]; AF_DATA=[];
   RUOLO=null; MOV=[]; MOV_ULT={}; document.body.classList.remove('ruolo-admin','ruolo-stag');
   refreshAll();
@@ -1069,7 +1077,7 @@ async function applicaRuolo(){
   RUOLO=email===STAG_EMAIL?'stag':ADMIN_EMAIL.includes(email)?'admin':null;
   document.body.classList.toggle('ruolo-admin',RUOLO==='admin');
   document.body.classList.toggle('ruolo-stag',RUOLO==='stag');
-  if(!RUOLO){ await sb.auth.signOut(); showLogin('Utente non abilitato al magazzino.'); return; }
+  if(!RUOLO){ showLogin('Utente non abilitato al magazzino: scegli l\'utente e inserisci la password.'); return; }
   switchTab('carico');
 }
 async function caricaMatricole(){

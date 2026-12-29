@@ -403,7 +403,7 @@ body.ruolo-stag .tabs-sep, body.ruolo-stag .inv-box,
 body.ruolo-stag #tbody .edit-btn, body.ruolo-stag #tbody .del-btn, body.ruolo-stag #scarico-tbody .del-btn,
 body.ruolo-stag [onclick="exportExcel()"], body.ruolo-stag [onclick="exportData()"], body.ruolo-stag [onclick*="import-file"]{display:none !important;}
 @media print{ body.ruolo-admin .col-op{display:none !important;} }
-.fs-tab{table-layout:fixed;} .fs-tab th,.fs-tab td{width:20%;}
+.fs-tab{table-layout:fixed;} .fs-tab th,.fs-tab td{width:33%;}
 </style>
 </head>
 <body>
@@ -464,7 +464,7 @@ body.ruolo-stag [onclick="exportExcel()"], body.ruolo-stag [onclick="exportData(
       <button class="tab-btn" data-tab="scarico">Scarico merce</button>
       <button class="tab-btn" data-tab="cpegno">Carico pegno</button>
       <button class="tab-btn" data-tab="pegno">Pegno</button>
-      <button class="tab-btn" data-tab="fasce">Stagionature</button>
+      <button class="tab-btn solo-admin" data-tab="fasce">Stagionature</button>
       <button class="tab-btn solo-admin" data-tab="mov">Movimenti</button>
       <div class="tabs-sep">Bilancio di massa</div>
       <button class="tab-btn" data-tab="bpr">Parmigiano Reggiano</button>
@@ -849,7 +849,12 @@ body.ruolo-stag [onclick="exportExcel()"], body.ruolo-stag [onclick="exportData(
   <div class="panel" id="panel-fasce">
     <h2>Forme per stagionatura</h2>
     <div class="grid" style="max-width:720px">
-      <div><label>Cerca matricola</label><input id="fs-q" type="search" autocomplete="off" placeholder="es. 1703" oninput="renderFasce()"></div>
+      <div><label>Cerca matricola</label><input id="fs-q" type="search" autocomplete="off" placeholder="es. 1703" oninput="renderFasceCorpo()"></div>
+    </div>
+    <div class="stp-box">
+      <div class="stp-t">Tipologie comprese <span>togli la spunta a quelle che non servono</span></div>
+      <div class="stp-list" id="fs-tip"></div>
+      <div class="stp-act"><button class="print-btn" type="button" onclick="fsTutte(true)">Tutte</button><button class="print-btn" type="button" onclick="fsTutte(false)">Nessuna</button></div>
     </div>
     <button class="print-btn" onclick="stampaFasce()">🖨️ Stampa / PDF</button>
     <div id="fs-corpo"></div>
@@ -2017,32 +2022,51 @@ function restoreQty(m){
   Object.keys(m).forEach(k=>{ const el=document.getElementById(k); if(el) el.value=m[k]; });
 }
 
-// ====== Forme per stagionatura
-const FASCE=[[0,11,'Fino a 11 mesi'],[12,17,'12 – 17 mesi'],[18,23,'18 – 23 mesi'],[24,29,'24 – 29 mesi'],[30,35,'30 – 35 mesi'],[36,Infinity,'36 mesi e oltre']];
+// ====== Forme per stagionatura (un gruppo per ogni numero di mesi)
+const FS_ESCL=new Set();   // tipologie tolte dalla vista (di base tutte comprese)
+const fsTip=r=>up(r.tipologia||'').trim()||(isPadano(r.matricola)?'PADANO':'REGGIANO');
+function fsBadge(t){ return t==='REGGIANO'?'Reggiano':`<span class="badge ${badgeClass(t)}">${escapeHtml(t)}</span>`; }
+function fsFiltri(){
+  const m=new Map();
+  DATA.forEach(r=>{ const t=fsTip(r); m.set(t,(m.get(t)||0)+(Number(r.forme)||0)); });
+  const ordine=t=>t==='REGGIANO'?0:t==='PADANO'?1:2;
+  document.getElementById('fs-tip').innerHTML=[...m.keys()].sort((a,b)=>ordine(a)-ordine(b)||a.localeCompare(b))
+    .map(t=>`<label class="stp-i"><input type="checkbox" value="${escapeHtml(t)}"${FS_ESCL.has(t)?'':' checked'} onchange="fsSpunta(this)"> ${fsBadge(t)} <span class="stp-n">${fmtNum(m.get(t))} forme</span></label>`).join('');
+}
+function fsSpunta(c){ if(c.checked) FS_ESCL.delete(c.value); else FS_ESCL.add(c.value); renderFasceCorpo(); }
+function fsTutte(v){ FS_ESCL.clear(); if(!v) DATA.forEach(r=>FS_ESCL.add(fsTip(r))); renderFasce(); }
 function fasceHtml(q){
   const m=new Map();
   DATA.forEach(r=>{
+    const tip=fsTip(r);
+    if(FS_ESCL.has(tip)) return;
     if(q && !String(r.matricola??'').toUpperCase().startsWith(q)) return;
-    const tip=up(r.tipologia||'').trim(), k=[r.matricola??'',r.mese||'',tip].join('|');
+    const k=[r.matricola??'',r.mese||'',tip].join('|');
     const g=m.get(k)||{matricola:r.matricola,mese:r.mese||'',tip,mesi:stagionatura(r.mese),forme:0};
     g.forme+=Number(r.forme)||0; m.set(k,g);
   });
   const tutte=[...m.values()];
   if(!tutte.length) return '<p class="bm-note">Nessuna forma trovata.</p>';
   const somma=l=>l.reduce((n,g)=>n+g.forme,0);
-  const fasce=FASCE.map(([da,a,nome])=>({nome,l:tutte.filter(g=>g.mesi!==null&&g.mesi>=da&&g.mesi<=a)}))
-    .concat({nome:'Senza data di produzione',l:tutte.filter(g=>g.mesi===null)}).filter(f=>f.l.length);
-  const riep=`<div class="table-wrap" style="max-width:420px;margin:12px 0"><table style="min-width:0;width:100%"><thead><tr><th>Stagionatura</th><th>Forme</th></tr></thead><tbody>${fasce.map(f=>`<tr><td>${f.nome}</td><td>${fmtNum(somma(f.l))}</td></tr>`).join('')}<tr class="bm-tot"><td>Totale</td><td>${fmtNum(somma(tutte))}</td></tr></tbody></table></div>`;
-  return riep+fasce.map(f=>`<div class="bm-quant-t" style="margin-top:16px">${f.nome} · ${fmtNum(somma(f.l))} forme</div>
-    <div class="table-wrap"><table class="fs-tab"><thead><tr><th>Matricola</th><th>Produzione</th><th>Mesi</th><th>Tipologia</th><th>Forme</th></tr></thead><tbody>${
-    f.l.sort((a,b)=>((a.mesi??0)-(b.mesi??0))||compareMatricolaAware(a.matricola,b.matricola,1)||a.tip.localeCompare(b.tip)).map(g=>`<tr class="${rowTipClass(g.tip)}">
-      <td>${escapeHtml(String(g.matricola??'—'))||'—'}</td><td>${g.mese?fmtMeseTesto(g.mese):'—'}</td><td>${g.mesi??'—'}</td>
-      <td>${g.tip?`<span class="badge ${badgeClass(g.tip)}">${escapeHtml(g.tip)}</span>`:'—'}</td><td>${fmtNum(g.forme)}</td></tr>`).join('')
+  const perMesi=new Map();
+  tutte.forEach(g=>{ if(!perMesi.has(g.mesi)) perMesi.set(g.mesi,[]); perMesi.get(g.mesi).push(g); });
+  const gruppi=[...perMesi.entries()].sort((a,b)=>(a[0]??Infinity)-(b[0]??Infinity)).map(([mesi,l])=>({
+    nome:mesi===null?'Senza data':mesi+(mesi===1?' mese':' mesi'),
+    prod:mesi===null?'—':[...new Set(l.map(g=>g.mese))].sort().map(fmtMeseTesto).join(', '), l }));
+  const riep=`<div class="table-wrap" style="max-width:520px;margin:12px 0"><table style="min-width:0;width:100%"><thead><tr><th>Stagionatura</th><th>Produzione</th><th>Forme</th></tr></thead><tbody>${gruppi.map(f=>`<tr><td>${f.nome}</td><td>${f.prod}</td><td>${fmtNum(somma(f.l))}</td></tr>`).join('')}<tr class="bm-tot"><td>Totale</td><td></td><td>${fmtNum(somma(tutte))}</td></tr></tbody></table></div>`;
+  return riep+gruppi.map(f=>`<div class="bm-quant-t" style="margin-top:16px">${f.nome}${f.prod==='—'?'':' · produzione '+f.prod} · ${fmtNum(somma(f.l))} forme</div>
+    <div class="table-wrap"><table class="fs-tab" style="min-width:0"><thead><tr><th>Matricola</th><th>Tipologia</th><th>Forme</th></tr></thead><tbody>${
+    f.l.sort((a,b)=>compareMatricolaAware(a.matricola,b.matricola,1)||a.tip.localeCompare(b.tip)).map(g=>`<tr class="${g.tip==='REGGIANO'?'':rowTipClass(g.tip)}">
+      <td>${escapeHtml(String(g.matricola??''))||'—'}</td><td>${fsBadge(g.tip)}</td><td>${fmtNum(g.forme)}</td></tr>`).join('')
     }</tbody></table></div>`).join('');
 }
 const fasceQ=()=>document.getElementById('fs-q').value.trim().toUpperCase();
-function renderFasce(){ const el=document.getElementById('fs-corpo'); if(el) el.innerHTML=fasceHtml(fasceQ()); }
-function stampaFasce(){ const q=fasceQ(); stampaDoc('Forme per stagionatura',(q?'Matricola '+q+' · ':'')+'al '+new Date().toLocaleDateString('it-IT'),fasceHtml(q)); }
+function renderFasceCorpo(){ const el=document.getElementById('fs-corpo'); if(el) el.innerHTML=fasceHtml(fasceQ()); }
+function renderFasce(){ if(!document.getElementById('fs-tip')) return; fsFiltri(); renderFasceCorpo(); }
+function stampaFasce(){
+  const q=fasceQ(), tipi=[...document.querySelectorAll('#fs-tip input:checked')].map(c=>c.value);
+  stampaDoc('Forme per stagionatura',(q?'Matricola '+q+' · ':'')+(FS_ESCL.size?'Tipologie: '+tipi.join(', ')+' · ':'')+'al '+new Date().toLocaleDateString('it-IT'),fasceHtml(q));
+}
 
 // ====== Pegno ======
 function isPegno(r){ return up(r.tipologia)==='PEGNO'; }

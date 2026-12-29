@@ -46,6 +46,7 @@ returns text language plpgsql security definer set search_path='' as $$
 declare op text := public.mag_operatore(p_sigla); nuovo text;
 begin
   if p_forme is null or p_forme<=0 then raise exception 'Quantità non valida'; end if;
+  if public.mag_ruolo()='stag' and upper(btrim(coalesce(p_tipologia,'')))='PEGNO' then raise exception 'Il pegno è gestito solo da Paolo'; end if;
   insert into public.inventario(scalera,matricola,mese,forme,tipologia,note)
     values(p_scalera,p_matricola,p_mese,p_forme,coalesce(p_tipologia,''),coalesce(p_note,'')) returning id into nuovo;
   insert into public.mag_movimenti(operatore,utente,tipo,riga_id,scalera,matricola,mese,forme,tipologia,note)
@@ -59,6 +60,7 @@ declare op text := public.mag_operatore(p_sigla); r public.inventario%rowtype;
 begin
   select * into r from public.inventario where id=p_id for update;
   if not found or r.forme<>p_viste then raise exception 'RIGA_CAMBIATA'; end if;
+  if public.mag_ruolo()='stag' and upper(btrim(r.tipologia))='PEGNO' then raise exception 'Il pegno è gestito solo da Paolo'; end if;
   if p_qty is null or p_qty<=0 or p_qty>r.forme then raise exception 'Quantità non valida'; end if;
   if p_qty=r.forme then delete from public.inventario where id=p_id;
   else update public.inventario set forme=forme-p_qty where id=p_id; end if;

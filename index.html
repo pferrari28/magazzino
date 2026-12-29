@@ -388,6 +388,7 @@ tr.im-r.del input{text-decoration:line-through;opacity:.45;pointer-events:none;}
 .solo-stag,.solo-admin,.col-op{display:none;}
 body.ruolo-stag .solo-stag{display:block;}
 body.ruolo-admin .tab-btn.solo-admin{display:block;}
+body.ruolo-admin #btn-backup{display:inline-block;margin-top:6px;}
 body.ruolo-admin .col-op{display:table-cell;font-size:.85rem;color:var(--muted);}
 /* Stagionatura: solo Carico e Scarico, riepilogo in sola lettura (con stampa) */
 body.ruolo-stag .tab-btn:not([data-tab="carico"]):not([data-tab="scarico"]),
@@ -466,6 +467,7 @@ body.ruolo-stag [onclick="exportExcel()"], body.ruolo-stag [onclick="exportData(
       <span class="sync-actions">
         <button class="print-btn" onclick="loadData(true)">Aggiorna</button>
         <button class="print-btn" onclick="doLogout()">Esci</button>
+        <button class="print-btn solo-admin" id="btn-backup" onclick="backupCompleto()" title="Scarica in un file tutti i dati del magazzino">💾 Backup completo</button>
       </span>
     </div>
   </aside>
@@ -1107,6 +1109,30 @@ function renderMovimenti(){
   document.getElementById('mov-count').textContent=`${l.length} movimenti`;
 }
 
+// Backup di tutte le tabelle del magazzino in un unico file (solo Paolo). Se una tabella non si legge, il file non viene creato.
+const BACKUP_TABELLE=['inventario','inventari','altri_formaggi','bilancio_massa','bilancio_massa_archivio','bilancio_massa_quantita','media_peso_prodotti','mag_movimenti'];
+async function backupCompleto(){
+  const btn=document.getElementById('btn-backup'); btn.disabled=true;
+  try{
+    const out={programma:'magazzino', creato_il:new Date().toISOString(), tabelle:{}};
+    for(const t of BACKUP_TABELLE){
+      const all=[];
+      while(true){
+        const {data,error}=await sb.from(t).select('*').order('id',{ascending:true}).range(all.length,all.length+999);
+        if(error) throw new Error(t+': '+error.message);
+        all.push(...data);
+        if(data.length<1000) break;
+      }
+      out.tabelle[t]=all;
+    }
+    const url=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'}));
+    const a=document.createElement('a'); a.href=url; a.download='magazzino-backup-completo-'+new Date().toLocaleDateString('sv-SE')+'.json';
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    setStatus('Backup scaricato: '+fmtNum(Object.values(out.tabelle).reduce((n,r)=>n+r.length,0))+' righe');
+  }catch(e){ alert('Backup non riuscito: '+(e.message||e)); }
+  btn.disabled=false;
+}
+
 async function startApp(){
   await applicaRuolo();
   if(!RUOLO) return;
@@ -1453,6 +1479,7 @@ async function caricaMerce(){
       msg.className='msg err'; return;
     }
   }
+  if(RUOLO==='stag' && tipologia.trim().toUpperCase()==='PEGNO'){ msg.textContent='Il pegno è gestito solo da Paolo.'; msg.className='msg err'; return; }
   const sigla=siglaOperatore('c-oper',msg); if(sigla===null) return;
   if(matricola && !MATR_NOTE.has(normMatricola(matricola)) && !confirm(`La matricola ${matricola} è nuova: non c'è nell'archivio.\nConfermi il carico?`)){
     msg.textContent='Carico annullato: controlla la matricola.'; msg.className='msg err'; document.getElementById('c-matricola').focus(); return;
@@ -1554,6 +1581,7 @@ function renderScaricoList(){
     return true;
   });
 
+  if(RUOLO==='stag') list=list.filter(r=>!isPegno(r));   // il pegno lo tocca solo Paolo
   if(list.length===0){
     tbody.innerHTML='<tr class="empty-row"><td colspan="7">Nessuna riga trovata.</td></tr>';
     return;

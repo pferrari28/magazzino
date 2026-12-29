@@ -403,6 +403,7 @@ body.ruolo-stag .tabs-sep, body.ruolo-stag .inv-box,
 body.ruolo-stag #tbody .edit-btn, body.ruolo-stag #tbody .del-btn, body.ruolo-stag #scarico-tbody .del-btn,
 body.ruolo-stag [onclick="exportExcel()"], body.ruolo-stag [onclick="exportData()"], body.ruolo-stag [onclick*="import-file"]{display:none !important;}
 @media print{ body.ruolo-admin .col-op{display:none !important;} }
+.fs-tab{table-layout:fixed;} .fs-tab th,.fs-tab td{width:20%;}
 </style>
 </head>
 <body>
@@ -463,6 +464,7 @@ body.ruolo-stag [onclick="exportExcel()"], body.ruolo-stag [onclick="exportData(
       <button class="tab-btn" data-tab="scarico">Scarico merce</button>
       <button class="tab-btn" data-tab="cpegno">Carico pegno</button>
       <button class="tab-btn" data-tab="pegno">Pegno</button>
+      <button class="tab-btn" data-tab="fasce">Stagionature</button>
       <button class="tab-btn solo-admin" data-tab="mov">Movimenti</button>
       <div class="tabs-sep">Bilancio di massa</div>
       <button class="tab-btn" data-tab="bpr">Parmigiano Reggiano</button>
@@ -841,6 +843,16 @@ body.ruolo-stag [onclick="exportExcel()"], body.ruolo-stag [onclick="exportData(
     <div class="msg" id="mov-msg"></div>
     <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Data e ora</th><th>Operatore</th><th>Movimento</th><th>Scalera</th><th>Matricola</th><th>Produzione</th><th>Forme</th><th>Tipologia</th></tr></thead><tbody id="mov-tbody"></tbody></table></div>
     <div class="count" id="mov-count"></div>
+  </div>
+
+  <!-- STAGIONATURE -->
+  <div class="panel" id="panel-fasce">
+    <h2>Forme per stagionatura</h2>
+    <div class="grid" style="max-width:720px">
+      <div><label>Cerca matricola</label><input id="fs-q" type="search" autocomplete="off" placeholder="es. 1703" oninput="renderFasce()"></div>
+    </div>
+    <button class="print-btn" onclick="stampaFasce()">🖨️ Stampa / PDF</button>
+    <div id="fs-corpo"></div>
   </div>
 
   <!-- SCARICO -->
@@ -1240,12 +1252,13 @@ function dismissMigrate(){
 function switchTab(tab){
   if(RUOLO==='stag' && tab!=='carico' && tab!=='scarico') return;
   if(tab==='mov') loadMovimenti();
-  document.querySelector('.app').classList.toggle('view-bilancio', tab==='bpr'||tab==='bgp'||tab==='arch'||tab==='inv'||tab==='nuovo'||tab==='mp'||tab==='mov');
+  document.querySelector('.app').classList.toggle('view-bilancio', tab==='bpr'||tab==='bgp'||tab==='arch'||tab==='inv'||tab==='nuovo'||tab==='mp'||tab==='mov'||tab==='fasce');
   document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active', b.dataset.tab===tab));
   document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active', p.id==='panel-'+tab));
   if(tab==='scarico') renderScaricoList();
   if(tab==='pegno') renderPegno();
   if(tab==='cpegno') renderCaricoPegno();
+  if(tab==='fasce') renderFasce();
   if(tab==='arch'){ if(ARCH_OK) renderArchivio(); else loadArchivio(); }
   if(tab==='inv'){ if(INV_FULL) renderInventari(); else loadInventari(true); }
   if(tab==='mp') renderMediaPeso();
@@ -1594,6 +1607,7 @@ function renderScaricoList(){
     tbody.innerHTML='<tr class="empty-row"><td colspan="7">Nessuna riga trovata.</td></tr>';
     return;
   }
+  if(autoStag(SORTS.sc,fMatricola)) paintSortHeaders('sc');
   const sorted=sortRows(list, SORTS.sc);
   tbody.innerHTML=sorted.map(r=>{
     const matricolaTxt=r.matricola!=null && r.matricola!=='' ? String(r.matricola) : '—';
@@ -1703,6 +1717,20 @@ function compareMatricolaAware(va, vb, dir){
   return String(va).localeCompare(String(vb),'it',{numeric:true})*dir;
 }
 
+// Cercando una matricola l'ordine passa a «stagionatura, dalla più bassa»; tolta la ricerca torna quello di prima
+function autoStag(st, testo){
+  const q=String(testo||'').trim().toUpperCase();
+  const attivo=!!q && DATA.some(r=>String(r.matricola??'').toUpperCase()===q);
+  if(attivo && st.auto!==q){ if(!st.auto) st.prima={col:st.col,dir:st.dir}; st.col='stag'; st.dir=1; st.auto=q; return true; }
+  if(!attivo && st.auto){ Object.assign(st,st.prima); st.auto=''; return true; }
+  return false;
+}
+function paintMainSort(){
+  document.querySelectorAll('th.sortable:not([data-st])').forEach(th=>{
+    th.classList.remove('sort-asc','sort-desc');
+    if(th.dataset.col===sortState.col) th.classList.add(sortState.dir===1?'sort-asc':'sort-desc');
+  });
+}
 function sortRows(rows, st){
   st=st||sortState;
   if(!st.col) return rows;
@@ -1783,6 +1811,7 @@ function applyFilters(){
     }
     return true;
   });
+  if(autoStag(sortState,quick)) paintMainSort();
   renderTable(sortRows(filtered));
 }
 
@@ -1880,6 +1909,7 @@ function refreshAll(){
   renderScaricoList();
   renderPegno();
   renderCaricoPegno();
+  renderFasce();
 }
 
 function exportExcel(){
@@ -1987,6 +2017,33 @@ function restoreQty(m){
   Object.keys(m).forEach(k=>{ const el=document.getElementById(k); if(el) el.value=m[k]; });
 }
 
+// ====== Forme per stagionatura
+const FASCE=[[0,11,'Fino a 11 mesi'],[12,17,'12 – 17 mesi'],[18,23,'18 – 23 mesi'],[24,29,'24 – 29 mesi'],[30,35,'30 – 35 mesi'],[36,Infinity,'36 mesi e oltre']];
+function fasceHtml(q){
+  const m=new Map();
+  DATA.forEach(r=>{
+    if(q && !String(r.matricola??'').toUpperCase().startsWith(q)) return;
+    const tip=up(r.tipologia||'').trim(), k=[r.matricola??'',r.mese||'',tip].join('|');
+    const g=m.get(k)||{matricola:r.matricola,mese:r.mese||'',tip,mesi:stagionatura(r.mese),forme:0};
+    g.forme+=Number(r.forme)||0; m.set(k,g);
+  });
+  const tutte=[...m.values()];
+  if(!tutte.length) return '<p class="bm-note">Nessuna forma trovata.</p>';
+  const somma=l=>l.reduce((n,g)=>n+g.forme,0);
+  const fasce=FASCE.map(([da,a,nome])=>({nome,l:tutte.filter(g=>g.mesi!==null&&g.mesi>=da&&g.mesi<=a)}))
+    .concat({nome:'Senza data di produzione',l:tutte.filter(g=>g.mesi===null)}).filter(f=>f.l.length);
+  const riep=`<div class="table-wrap" style="max-width:420px;margin:12px 0"><table style="min-width:0;width:100%"><thead><tr><th>Stagionatura</th><th>Forme</th></tr></thead><tbody>${fasce.map(f=>`<tr><td>${f.nome}</td><td>${fmtNum(somma(f.l))}</td></tr>`).join('')}<tr class="bm-tot"><td>Totale</td><td>${fmtNum(somma(tutte))}</td></tr></tbody></table></div>`;
+  return riep+fasce.map(f=>`<div class="bm-quant-t" style="margin-top:16px">${f.nome} · ${fmtNum(somma(f.l))} forme</div>
+    <div class="table-wrap"><table class="fs-tab"><thead><tr><th>Matricola</th><th>Produzione</th><th>Mesi</th><th>Tipologia</th><th>Forme</th></tr></thead><tbody>${
+    f.l.sort((a,b)=>((a.mesi??0)-(b.mesi??0))||compareMatricolaAware(a.matricola,b.matricola,1)||a.tip.localeCompare(b.tip)).map(g=>`<tr class="${rowTipClass(g.tip)}">
+      <td>${escapeHtml(String(g.matricola??'—'))||'—'}</td><td>${g.mese?fmtMeseTesto(g.mese):'—'}</td><td>${g.mesi??'—'}</td>
+      <td>${g.tip?`<span class="badge ${badgeClass(g.tip)}">${escapeHtml(g.tip)}</span>`:'—'}</td><td>${fmtNum(g.forme)}</td></tr>`).join('')
+    }</tbody></table></div>`).join('');
+}
+const fasceQ=()=>document.getElementById('fs-q').value.trim().toUpperCase();
+function renderFasce(){ const el=document.getElementById('fs-corpo'); if(el) el.innerHTML=fasceHtml(fasceQ()); }
+function stampaFasce(){ const q=fasceQ(); stampaDoc('Forme per stagionatura',(q?'Matricola '+q+' · ':'')+'al '+new Date().toLocaleDateString('it-IT'),fasceHtml(q)); }
+
 // ====== Pegno ======
 function isPegno(r){ return up(r.tipologia)==='PEGNO'; }
 
@@ -2071,6 +2128,7 @@ function renderCaricoPegno(){
   const fM=document.getElementById('pl-search-matricola').value.trim().toUpperCase();
   const fP=document.getElementById('pl-search-mese').value.trim().toLowerCase();
   const q=captureQty('pl-qty-');
+  if(autoStag(SORTS.pl,fM)) paintSortHeaders('pl');
   const righe=sortRows(DATA.filter(r=>!up(r.tipologia)
     && (!fS || String(r.scalera).toUpperCase()===fS)
     && (!fM || String(r.matricola).toUpperCase()===fM)

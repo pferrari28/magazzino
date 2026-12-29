@@ -385,6 +385,16 @@ tr.im-r.del input{text-decoration:line-through;opacity:.45;pointer-events:none;}
 .stp-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center;} .stp-act .btn{margin:0;} .stp-sum{flex:1;color:var(--muted);font-size:.85rem;}
 .print-tip{display:none;}
 @media print{ .stp-box{display:none !important;} .print-tip:not(:empty){display:block;margin:0 0 10px;color:#444;font-size:10pt;} }
+.solo-stag,.solo-admin,.col-op{display:none;}
+body.ruolo-stag .solo-stag{display:block;}
+body.ruolo-admin .tab-btn.solo-admin{display:block;}
+body.ruolo-admin .col-op{display:table-cell;font-size:.85rem;color:var(--muted);}
+/* Stagionatura: solo Carico e Scarico, riepilogo in sola lettura (con stampa) */
+body.ruolo-stag .tab-btn:not([data-tab="carico"]):not([data-tab="scarico"]),
+body.ruolo-stag .tabs-sep, body.ruolo-stag .inv-box,
+body.ruolo-stag #tbody .edit-btn, body.ruolo-stag #tbody .del-btn, body.ruolo-stag #scarico-tbody .del-btn,
+body.ruolo-stag [onclick="exportExcel()"], body.ruolo-stag [onclick="exportData()"], body.ruolo-stag [onclick*="import-file"]{display:none !important;}
+@media print{ body.ruolo-admin .col-op{display:none !important;} }
 </style>
 </head>
 <body>
@@ -393,6 +403,8 @@ tr.im-r.del input{text-decoration:line-through;opacity:.45;pointer-events:none;}
   <form class="login-card" onsubmit="doLogin(event)">
     <h2>Gestione Magazzino</h2>
     <p>Inserisci la password per accedere all'inventario.</p>
+    <label for="login-user">Utente</label>
+    <select id="login-user" style="margin-bottom:10px"><option value="admin">Paolo (amministratore)</option><option value="stag">Stagionatura</option></select>
     <label for="login-pw">Password</label>
     <input type="password" id="login-pw" autocomplete="current-password" required>
     <button class="btn" type="submit" style="width:100%">Accedi</button>
@@ -443,6 +455,7 @@ tr.im-r.del input{text-decoration:line-through;opacity:.45;pointer-events:none;}
       <button class="tab-btn" data-tab="scarico">Scarico merce</button>
       <button class="tab-btn" data-tab="cpegno">Carico pegno</button>
       <button class="tab-btn" data-tab="pegno">Pegno</button>
+      <button class="tab-btn solo-admin" data-tab="mov">Movimenti</button>
       <div class="tabs-sep">Bilancio di massa</div>
       <button class="tab-btn" data-tab="bpr">Parmigiano Reggiano</button>
       <button class="tab-btn" data-tab="bgp">Grana Padano</button>
@@ -767,6 +780,8 @@ tr.im-r.del input{text-decoration:line-through;opacity:.45;pointer-events:none;}
   <!-- CARICO -->
   <div class="panel active" id="panel-carico">
     <h2>Carica nuova merce in inventario</h2>
+    <div class="solo-stag" style="max-width:320px;margin-bottom:10px"><label>Sigla operatore</label><input id="c-oper" type="text" list="operatori-list" autocomplete="off" autocapitalize="characters" placeholder="obbligatoria"></div>
+    <datalist id="operatori-list"><option value="CRISTIANO ANCINI"><option value="CRISTIAN GIOVANARDI"><option value="DANIELE LEONE"><option value="EMANUELE PALUMBO"></datalist>
     <div class="grid">
       <div><label>Scalera</label><input id="c-scalera" type="text" inputmode="numeric" autocomplete="off" autocapitalize="characters" list="sc-list-c" placeholder="es. 1 o TERRA"><datalist id="sc-list-c" class="sc-list"></datalist></div>
       <div><label>Matricola</label><input id="c-matricola" type="text" placeholder="es. 703 o BS634" autocomplete="off" autocapitalize="characters"></div>
@@ -805,9 +820,23 @@ tr.im-r.del input{text-decoration:line-through;opacity:.45;pointer-events:none;}
     </div>
   </div>
 
+  <!-- MOVIMENTI (solo Paolo) -->
+  <div class="panel" id="panel-mov">
+    <h2>Riepilogo movimenti</h2>
+    <p class="hint">Carichi e scarichi registrati, con chi li ha fatti. Pagina visibile solo a Paolo.</p>
+    <div class="grid" style="max-width:720px">
+      <div><label>Cerca</label><input id="mov-q" type="search" placeholder="matricola, scalera, tipologia…" oninput="renderMovimenti()"></div>
+      <div><label>Operatore</label><select id="mov-op" onchange="renderMovimenti()"></select></div>
+    </div>
+    <div class="msg" id="mov-msg"></div>
+    <div class="table-wrap" style="margin-top:10px"><table><thead><tr><th>Data e ora</th><th>Operatore</th><th>Movimento</th><th>Scalera</th><th>Matricola</th><th>Produzione</th><th>Forme</th><th>Tipologia</th></tr></thead><tbody id="mov-tbody"></tbody></table></div>
+    <div class="count" id="mov-count"></div>
+  </div>
+
   <!-- SCARICO -->
   <div class="panel" id="panel-scarico">
     <h2>Scarica merce dall'inventario</h2>
+    <div class="solo-stag" style="max-width:320px;margin-bottom:10px"><label>Sigla operatore</label><input id="s-oper" type="text" list="operatori-list" autocomplete="off" autocapitalize="characters" placeholder="obbligatoria"></div>
     <div class="grid">
       <div><label>Cerca per Scalera</label><input id="sc-search-scalera" type="text" autocapitalize="characters" oninput="renderScaricoList()"></div>
       <div><label>Cerca per Matricola</label><input id="sc-search-matricola" type="text" autocapitalize="characters" oninput="renderScaricoList()"></div>
@@ -920,6 +949,7 @@ tr.im-r.del input{text-decoration:line-through;opacity:.45;pointer-events:none;}
         <th class="sortable" data-col="forme">Forme<span class="arrow">▲▼</span></th>
         <th class="sortable" data-col="tipologia">Tipologia<span class="arrow">▲▼</span></th>
         <th class="sortable" data-col="note">Note<span class="arrow">▲▼</span></th>
+        <th class="col-op">Operatore</th>
         <th></th>
       </tr></thead>
       <tbody id="tbody"></tbody>
@@ -944,7 +974,7 @@ const SHARED_EMAIL = 'paolo.ferrari@trentingroup.it';
 
 const TABLE = 'inventario';
 const CONFIGURED = !SUPABASE_URL.startsWith('INCOLLA') && !SUPABASE_ANON_KEY.startsWith('INCOLLA');
-const sb = (CONFIGURED && window.supabase) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+const sb = (CONFIGURED && window.supabase) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {auth:{storageKey:'magazzino-auth'}}) : null;   // sessione separata dagli altri programmi
 let DATA = [];
 
 function setStatus(text, isErr){
@@ -975,10 +1005,11 @@ async function loadData(completo=false){
       from+=step;
     }
     DATA=all;
+    if(RUOLO==='admin') await caricaUltimiOperatori();
     refreshAll();
     if(document.body.classList.contains('tel-on')) telPrepara();
     LAST_LOAD=Date.now();
-    loadBilancio(completo);
+    if(RUOLO!=='stag') loadBilancio(completo);
     setStatus('Dati aggiornati alle '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}));
     return true;
   }catch(e){
@@ -993,7 +1024,7 @@ async function doLogin(ev){
   const msg=document.getElementById('login-msg');
   msg.textContent='';
   const pw=document.getElementById('login-pw').value;
-  const {error}=await sb.auth.signInWithPassword({email:SHARED_EMAIL, password:pw});
+  const {error}=await sb.auth.signInWithPassword({email:document.getElementById('login-user').value==='stag'?STAG_EMAIL:SHARED_EMAIL, password:pw});
   if(error){
     msg.textContent=/invalid/i.test(error.message) ? 'Password non corretta.' : 'Accesso non riuscito: '+error.message;
     return;
@@ -1006,6 +1037,7 @@ async function doLogin(ev){
 async function doLogout(){
   if(sb) await sb.auth.signOut();
   DATA=[]; BM_DATA={PR:[],GP:[]}; BM_ERRORE=null; ARCH_DATA=[]; ARCH_OK=false; INV_DATA=[]; INV_FULL=false; MP_DATA=[]; AF_DATA=[];
+  RUOLO=null; MOV=[]; MOV_ULT={}; document.body.classList.remove('ruolo-admin','ruolo-stag');
   refreshAll();
   setStatus('Non connesso');
   showLogin();
@@ -1023,9 +1055,64 @@ function setupAutoRefresh(){
   // nessun aggiornamento automatico: i dati si rileggono all'apertura e con il tasto «Aggiorna» (↻ sul telefono)
 }
 
+// ====== UTENTI, SIGLA OPERATORE, MATRICOLE E MOVIMENTI
+const STAG_EMAIL='stagionatura@lotti.local';
+const ADMIN_EMAIL=[SHARED_EMAIL,'admin@lotti.local'];
+let RUOLO=null, MOV=[], MOV_ULT={};
+const MATR_NOTE=new Set();
+const normMatricola=m=>String(m??'').toUpperCase().replace(/\s+/g,'');
+async function applicaRuolo(){
+  const {data}=await sb.auth.getSession();
+  const email=String(data&&data.session&&data.session.user&&data.session.user.email||'').toLowerCase();
+  RUOLO=email===STAG_EMAIL?'stag':ADMIN_EMAIL.includes(email)?'admin':null;
+  document.body.classList.toggle('ruolo-admin',RUOLO==='admin');
+  document.body.classList.toggle('ruolo-stag',RUOLO==='stag');
+  if(!RUOLO){ await sb.auth.signOut(); showLogin('Utente non abilitato al magazzino.'); return; }
+  switchTab('carico');
+}
+async function caricaMatricole(){
+  Object.values(MATRICOLE_BM).flat().concat(DATA.map(r=>r.matricola)).forEach(m=>{ if(m) MATR_NOTE.add(normMatricola(m)); });
+  const {data}=await sb.rpc('mag_matricole');
+  (data||[]).forEach(x=>MATR_NOTE.add(normMatricola(typeof x==='string'?x:x.mag_matricole)));
+}
+// Paolo non ha bisogno della sigla (nei movimenti risulta «Paolo»); per la Stagionatura è obbligatoria. null = manca
+function siglaOperatore(inputId,msg){
+  if(RUOLO!=='stag') return '';
+  const el=document.getElementById(inputId), v=el.value.trim().toUpperCase();
+  if(!v){ msg.textContent='Inserisci la sigla dell\'operatore.'; msg.className='msg err'; el.focus(); return null; }
+  return v;
+}
+async function caricaUltimiOperatori(){
+  const {data}=await sb.from('mag_movimenti').select('riga_id,operatore').order('il',{ascending:false}).limit(1000);
+  MOV_ULT={}; (data||[]).forEach(m=>{ if(!(m.riga_id in MOV_ULT)) MOV_ULT[m.riga_id]=m.operatore; });
+}
+async function loadMovimenti(){
+  const msg=document.getElementById('mov-msg'); msg.textContent='';
+  const {data,error}=await sb.from('mag_movimenti').select('*').order('il',{ascending:false}).limit(1000);
+  if(error){ msg.textContent='Movimenti non disponibili: '+error.message; msg.className='msg err'; return; }
+  MOV=data||[];
+  const sel=document.getElementById('mov-op'), prima=sel.value;
+  sel.innerHTML='<option value="">Tutti</option>'+[...new Set(MOV.map(m=>m.operatore))].sort().map(o=>`<option>${escapeHtml(o)}</option>`).join('');
+  sel.value=prima; if(sel.selectedIndex<0) sel.value='';
+  renderMovimenti();
+}
+function renderMovimenti(){
+  const q=document.getElementById('mov-q').value.trim().toLowerCase(), op=document.getElementById('mov-op').value;
+  const l=MOV.filter(m=>(!op||m.operatore===op) && (!q||[m.tipo,m.scalera,m.matricola,m.mese?fmtMeseTesto(m.mese):'',m.tipologia,m.note,m.operatore,new Date(m.il).toLocaleDateString('it-IT')].join(' ').toLowerCase().includes(q)));
+  document.getElementById('mov-tbody').innerHTML=l.length?l.map(m=>`<tr>
+      <td>${new Date(m.il).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}</td>
+      <td>${escapeHtml(m.operatore)}</td><td>${escapeHtml(m.tipo)}</td><td>${escapeHtml(fmtScalera(m.scalera))}</td>
+      <td>${escapeHtml(m.matricola||'—')}</td><td>${m.mese?fmtMeseTesto(m.mese):'—'}</td><td>${fmtNum(m.forme)}</td><td>${escapeHtml(up(m.tipologia)||'—')}</td>
+    </tr>`).join(''):'<tr class="empty-row"><td colspan="8">Nessun movimento registrato.</td></tr>';
+  document.getElementById('mov-count').textContent=`${l.length} movimenti`;
+}
+
 async function startApp(){
-  checkLocalMigration();
+  await applicaRuolo();
+  if(!RUOLO) return;
+  if(RUOLO==='admin') checkLocalMigration();
   await loadData(true);
+  await caricaMatricole();
   setupAutoRefresh();
 }
 
@@ -1117,7 +1204,9 @@ function dismissMigrate(){
 }
 
 function switchTab(tab){
-  document.querySelector('.app').classList.toggle('view-bilancio', tab==='bpr'||tab==='bgp'||tab==='arch'||tab==='inv'||tab==='nuovo'||tab==='mp');
+  if(RUOLO==='stag' && tab!=='carico' && tab!=='scarico') return;
+  if(tab==='mov') loadMovimenti();
+  document.querySelector('.app').classList.toggle('view-bilancio', tab==='bpr'||tab==='bgp'||tab==='arch'||tab==='inv'||tab==='nuovo'||tab==='mp'||tab==='mov');
   document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active', b.dataset.tab===tab));
   document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active', p.id==='panel-'+tab));
   if(tab==='scarico') renderScaricoList();
@@ -1364,12 +1453,15 @@ async function caricaMerce(){
       msg.className='msg err'; return;
     }
   }
+  const sigla=siglaOperatore('c-oper',msg); if(sigla===null) return;
+  if(matricola && !MATR_NOTE.has(normMatricola(matricola)) && !confirm(`La matricola ${matricola} è nuova: non c'è nell'archivio.\nConfermi il carico?`)){
+    msg.textContent='Carico annullato: controlla la matricola.'; msg.className='msg err'; document.getElementById('c-matricola').focus(); return;
+  }
   const btn=document.getElementById('c-submit-btn');
   btn.disabled=true;
-  const {error}=await sb.from(TABLE).insert({
-    scalera:parseScalera(scalera), matricola: parseMatricola(matricola),
-    mese, forme:Number(forme), tipologia, note
-  });
+  const testo=v=>v===null?null:String(v);
+  const {error}=await sb.rpc('mag_carico',{p_scalera:testo(parseScalera(scalera)), p_matricola:testo(parseMatricola(matricola)),
+    p_mese:mese, p_forme:Number(forme), p_tipologia:tipologia, p_note:note, p_sigla:sigla});
   btn.disabled=false;
   if(error){
     msg.textContent='Salvataggio non riuscito: '+scaleraErr(error.message);
@@ -1385,6 +1477,8 @@ async function caricaMerce(){
   document.getElementById('c-forme').value='';
   document.getElementById('c-tipologia').value='';
   document.getElementById('c-note').value='';
+  document.getElementById('c-oper').value='';
+  if(matricola) MATR_NOTE.add(normMatricola(matricola));
   document.getElementById('c-scalera').focus();
   await loadData();
 }
@@ -1500,24 +1594,23 @@ async function scaricoSalvaEsegui(id){
   if(!qty || qty<=0){ msg.textContent='Inserisci una quantità valida.'; msg.className='msg err'; return; }
   if(qty>rec.forme){ msg.textContent=`Quantità superiore alle forme disponibili (${fmtNum(rec.forme)}).`; msg.className='msg err'; return; }
   const rimanenti=rec.forme-qty;
-  // Si agisce solo se la riga online ha ancora le forme che vedo: protegge da scarichi simultanei di altri utenti
-  const query = rimanenti<=0
-    ? sb.from(TABLE).delete().eq('id',id).eq('forme',rec.forme)
-    : sb.from(TABLE).update({forme:rimanenti}).eq('id',id).eq('forme',rec.forme);
-  const {data,error}=await query.select();
-  if(error){ msg.textContent='Scarico non riuscito: '+error.message; msg.className='msg err'; return; }
-  if(!data || data.length===0){
+  const sigla=siglaOperatore('s-oper',msg); if(sigla===null) return;
+  // La funzione agisce solo se la riga online ha ancora le forme che vedo (scarichi simultanei) e registra il movimento
+  const {error}=await sb.rpc('mag_scarico',{p_id:id, p_qty:qty, p_viste:rec.forme, p_sigla:sigla});
+  if(error && /RIGA_CAMBIATA/.test(error.message)){
     msg.textContent='Questa riga è stata modificata da un altro utente nel frattempo: ho ricaricato i dati, ricontrolla e riprova.';
     msg.className='msg err';
     await loadData();
     return;
   }
+  if(error){ msg.textContent='Scarico non riuscito: '+error.message; msg.className='msg err'; return; }
   msg.textContent = rimanenti<=0
     ? 'Scarico registrato: riga esaurita e rimossa dall\'inventario.'
     : `Scarico registrato: nuova quantità ${fmtNum(rimanenti)} forme.`;
   msg.className='msg ok';
   input.value='';
   await loadData();
+  document.getElementById('s-oper').value='';
   scaricoResetRicerca();
   const m=document.getElementById('sc-search-matricola'); if(m) m.focus();
 }
@@ -1697,6 +1790,7 @@ function renderRow(r){
     <td class="fo">${fmtNum(r.forme)}</td>
     <td>${tipologiaUp?`<span class="badge ${badgeClass(tipologiaUp)}">${escapeHtml(tipologiaUp)}</span>`:'—'}</td>
     <td>${highlightNote(r.note)}</td>
+    <td class="col-op">${escapeHtml(MOV_ULT[r.id]||'')}</td>
     <td><button class="edit-btn" onclick="startInlineEdit('${r.id}')" title="Modifica riga">✏️</button><button class="del-btn" onclick="deleteRow('${r.id}')" title="Elimina riga">✕</button></td>
   </tr>`;
 }
@@ -1710,6 +1804,7 @@ function renderEditableRow(r){
     <td><input type="text" class="calc" autocomplete="off" id="ir-forme-${r.id}" value="${r.forme}"></td>
     <td><input type="text" id="ir-tipologia-${r.id}" value="${escapeHtml(up(r.tipologia))}" list="tip-list"></td>
     <td><input type="text" id="ir-note-${r.id}" value="${escapeHtml(up(r.note))}"></td>
+    <td class="col-op">${escapeHtml(MOV_ULT[r.id]||'')}</td>
     <td><button class="edit-btn" onclick="saveInlineEdit('${r.id}')" title="Salva">💾</button><button class="del-btn" onclick="cancelInlineEdit()" title="Annulla">✕</button></td>
   </tr>`;
 }

@@ -1728,11 +1728,11 @@ function compareMatricolaAware(va, vb, dir){
   return String(va).localeCompare(String(vb),'it',{numeric:true})*dir;
 }
 
-// Cercando una matricola l'ordine passa a «stagionatura, dalla più bassa»; tolta la ricerca torna quello di prima
+// Cercando una matricola l'ordine passa a «stagionatura, dalla più alta»; tolta la ricerca torna quello di prima
 function autoStag(st, testo){
   const q=String(testo||'').trim().toUpperCase();
   const attivo=!!q && DATA.some(r=>String(r.matricola??'').toUpperCase()===q);
-  if(attivo && st.auto!==q){ if(!st.auto) st.prima={col:st.col,dir:st.dir}; st.col='stag'; st.dir=1; st.auto=q; return true; }
+  if(attivo && st.auto!==q){ if(!st.auto) st.prima={col:st.col,dir:st.dir}; st.col='stag'; st.dir=-1; st.auto=q; return true; }
   if(!attivo && st.auto){ Object.assign(st,st.prima); st.auto=''; return true; }
   return false;
 }
@@ -1742,15 +1742,15 @@ function paintMainSort(){
     if(th.dataset.col===sortState.col) th.classList.add(sortState.dir===1?'sort-asc':'sort-desc');
   });
 }
-// A parità di matricola: dalla stagionatura più giovane (produzione più recente) alla più vecchia
-function cmpGiovane(x,y){ x=x||''; y=y||''; if(x===y) return 0; if(!x) return 1; if(!y) return -1; return x<y?1:-1; }
+// A parità di matricola: dalla più stagionata (produzione più vecchia) alla meno stagionata
+function cmpStagionata(x,y){ x=x||''; y=y||''; if(x===y) return 0; if(!x) return 1; if(!y) return -1; return x<y?-1:1; }
 function sortRows(rows, st){
   st=st||sortState;
   if(!st.col) return rows;
   const col=st.col, dir=st.dir;
   const numeric=(col==='scalera'||col==='matricola'||col==='forme');
   return [...rows].sort((a,b)=>{
-    if(col==='matricola') return compareMatricolaAware(a.matricola, b.matricola, dir) || cmpGiovane(a.mese,b.mese);
+    if(col==='matricola') return compareMatricolaAware(a.matricola, b.matricola, dir) || cmpStagionata(a.mese,b.mese);
     if(col==='mese' || col==='stag'){
       const x=a.mese||'', y=b.mese||'';
       if(!x && !y) return 0;
@@ -2305,7 +2305,7 @@ function bmGruppiDa(rows,tab,st){
     else if(st.col==='tipologia'){ c=(!a.tipologia&&!b.tipologia)?0:!a.tipologia?1:!b.tipologia?-1:a.tipologia.localeCompare(b.tipologia,'it'); if(c!==0) return c*d; }
     else c=a.note.toLowerCase().localeCompare(b.note.toLowerCase(),'it');
     if(c===0 && st.col!=='matricola') c=bmNat(a.matricola,b.matricola);
-    return c*d || cmpGiovane(a.mese,b.mese);
+    return c*d || cmpStagionata(a.mese,b.mese);
   });
 }
 
@@ -3022,7 +3022,7 @@ function invRighe(a){
     else if(st.col==='stag') c=(x.stag===null&&y.stag===null)?0:x.stag===null?1*d:y.stag===null?-1*d:x.stag-y.stag;
     else { const ex=!x[st.col], ey=!y[st.col]; if(ex&&ey) c=0; else if(ex) return 1; else if(ey) return -1; else c=cmpTxt(x[st.col],y[st.col]); }   // celle vuote sempre in fondo
     if(c===0 && st.col!=='matricola') c=compareMatricolaAware(parseMatricola(x.matricola),parseMatricola(y.matricola),1);
-    return c*d || cmpGiovane(x.mese,y.mese);
+    return c*d || cmpStagionata(x.mese,y.mese);
   });
 }
 function invDettaglioHtml(a,filtra=true){

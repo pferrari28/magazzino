@@ -722,7 +722,7 @@ body.ruolo-stag [onclick="exportExcel()"], body.ruolo-stag [onclick="exportData(
     <h2>Nuovo inventario</h2>
     <datalist id="gx-mat-list"></datalist>
     <div id="carico-tabella">
-      <p class="bm-note" style="margin-top:0">Compila per colonna: <b>Invio</b> scende alla riga sotto, <b>Tab</b> va alla cella a destra. Puoi anche incollare più righe copiate da Excel (Scalera, Matricola, Mese/Anno, Forme, Tipologia, Note). Le righe vuote vengono ignorate.</p>
+      <p class="bm-note" style="margin-top:0">Compila per colonna: <b>Invio</b> scende alla riga sotto, <b>Tab</b> va alla cella a destra, con le <b>frecce</b> ti sposti tra le celle. Tipologia: <b>B</b> Bio, <b>M</b> Mezzano, <b>S</b> Sbiancato, <b>R</b> Retinato, <b>D</b> Gran Bon, <b>P</b> Pegno. Note: <b>M</b> Montagna, <b>C</b> Credem, <b>A</b> Agricole. Puoi anche incollare più righe copiate da Excel (Scalera, Matricola, Mese/Anno, Forme, Tipologia, Note). Le righe vuote vengono ignorate.</p>
       <div class="table-wrap gx-wrap"><table class="gx gx-inv">
         <thead><tr><th>#</th><th>Scalera</th><th>Matricola</th><th>Mese/Anno</th><th>Forme</th><th>Tipologia</th><th>Note</th><th>Stag.</th><th></th></tr></thead>
         <tbody id="gx-body"></tbody><datalist id="sc-list-gx" class="sc-list"></datalist>
@@ -1051,7 +1051,13 @@ async function doLogin(ev){
   const msg=document.getElementById('login-msg');
   msg.textContent='';
   const pw=document.getElementById('login-pw').value;
-  const {error}=await sb.auth.signInWithPassword({email:document.getElementById('login-user').value==='stag'?STAG_EMAIL:SHARED_EMAIL, password:pw});
+  // Paolo: prima l'utente del portale / registro lotti, poi il vecchio utente del magazzino
+  const utenti=document.getElementById('login-user').value==='stag'?[STAG_EMAIL]:['admin@lotti.local',SHARED_EMAIL];
+  let error=null;
+  for(const email of utenti){
+    ({error}=await sb.auth.signInWithPassword({email, password:pw}));
+    if(!error || !/invalid/i.test(error.message)) break;
+  }
   if(error){
     msg.textContent=/invalid/i.test(error.message) ? 'Password non corretta.' : 'Accesso non riuscito: '+error.message;
     return;
@@ -3093,6 +3099,26 @@ function gxPadano(i){
   if(isPadano(ma.value)){ if(ti.value.trim()===''){ ti.value='PADANO'; ti.dataset.auto='1'; } }
   else if(ti.dataset.auto==='1'){ if(ti.value==='PADANO') ti.value=''; delete ti.dataset.auto; }
 }
+// Scorciatoie della griglia: la prima lettera completa la parola (il resto resta selezionato: continuando a scrivere si può mettere altro)
+const GX_SIGLE_TIP={B:'BIO',M:'MEZZANO',S:'SBIANCATO',R:'RETINATO',D:'GRAN BON',P:'PEGNO'};
+const GX_SIGLE_NOTE={M:'MONTAGNA',C:'CREDEM',A:'AGRICOLE'};
+function gxSigla(id,sigle){
+  const el=document.getElementById(id);
+  const completata=()=>el.dataset.sigla===el.value && el.selectionStart<el.value.length && el.selectionEnd===el.value.length;
+  el.addEventListener('input',e=>{
+    delete el.dataset.sigla;
+    const v=el.value;
+    if(!String(e.inputType||'').startsWith('insert') || !v || el.selectionStart!==v.length) return;
+    const parola=sigle[v[0]];
+    // D = GRAN BON non inizia con la lettera digitata: si seleziona tutta la parola
+    const iniziale=!!parola && v.length===1;
+    if(parola && (iniziale || parola.startsWith(v))){ el.value=parola; el.setSelectionRange(parola.startsWith(v)?v.length:0,parola.length); el.dataset.sigla=parola; }
+  });
+  // Canc / Backspace sulla parola appena completata: svuota la cella
+  el.addEventListener('keydown',e=>{
+    if((e.key==='Backspace'||e.key==='Delete') && completata()){ e.preventDefault(); el.value=''; delete el.dataset.sigla; el.dispatchEvent(new Event('input')); }
+  });
+}
 let GX_N=0;
 function gxId(i,c){ return `gx${i}-${c}`; }
 function gxAggiungi(n){
@@ -3105,12 +3131,13 @@ function gxAggiungi(n){
       <td><input id="${gxId(i,'ma')}" type="text" autocomplete="off" autocapitalize="characters"></td>
       <td><input id="${gxId(i,'me')}" type="text" autocomplete="off" maxlength="8" placeholder="325"></td>
       <td><input id="${gxId(i,'fo')}" class="calc" type="text" autocomplete="off"></td>
-      <td><input id="${gxId(i,'ti')}" type="text" autocomplete="off" list="tip-list"></td>
+      <td><input id="${gxId(i,'ti')}" type="text" autocomplete="off"></td>
       <td><input id="${gxId(i,'no')}" type="text" autocomplete="off"></td>
       <td class="gx-stag" id="gx${i}-st"></td>
       <td><button class="del-btn" type="button" tabindex="-1" onclick="gxRimuovi(${i})" title="Svuota la riga">✕</button></td>`;
     tb.appendChild(tr);
     ['sc','ma','ti','no'].forEach(c=>attachUppercase(gxId(i,c)));
+    gxSigla(gxId(i,'ti'),GX_SIGLE_TIP); gxSigla(gxId(i,'no'),GX_SIGLE_NOTE);
     meseInput(gxId(i,'me'),()=>gxStag(i),null);
     GX_COLS.forEach((c,ci)=>{
       const el=document.getElementById(gxId(i,c));
@@ -3135,8 +3162,19 @@ function gxTasto(e,i,ci){
   if(e.key==='Enter'){
     if(e.ctrlKey||e.metaKey){ e.preventDefault(); gxCarica(); return; }
     e.preventDefault(); gxVai(e.shiftKey?i-1:i+1,ci);
-  } else if(e.key==='ArrowDown' && e.target.getAttribute('list')===null){ e.preventDefault(); gxVai(i+1,ci); }
-  else if(e.key==='ArrowUp' && e.target.getAttribute('list')===null){ e.preventDefault(); gxVai(i-1,ci); }
+  } else if(e.shiftKey||e.ctrlKey||e.metaKey||e.altKey){ return; }
+  else if(e.key==='ArrowDown'){ e.preventDefault(); gxVai(i+1,ci); }
+  else if(e.key==='ArrowUp'){ e.preventDefault(); gxVai(i-1,ci); }
+  else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    // si cambia cella se il contenuto è tutto selezionato o il cursore è già al bordo
+    const el=e.target, a=el.selectionStart, b=el.selectionEnd, n=el.value.length, sin=e.key==='ArrowLeft';
+    const tutto=a===0&&b===n, sigla=el.dataset.sigla===el.value&&b===n;
+    if(!(tutto||sigla||(a===b&&a===(sin?0:n)))) return;
+    e.preventDefault();
+    const ult=GX_COLS.length-1;
+    if(sin){ if(ci>0) gxVai(i,ci-1); else if(i>1) gxVai(i-1,ult); }
+    else { if(ci<ult) gxVai(i,ci+1); else gxVai(i+1,0); }
+  }
 }
 function gxImposta(i,c,v){
   const el=document.getElementById(gxId(i,c)); if(!el) return;
